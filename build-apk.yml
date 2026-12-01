@@ -1,0 +1,48 @@
+name: Build APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main, master ]
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '11'
+
+      - uses: android-actions/setup-android@v3
+
+      - name: Install SDK, build-tools, NDK, CMake
+        run: |
+          yes | sdkmanager --licenses > /dev/null || true
+          sdkmanager "platforms;android-31" "build-tools;31.0.0" \
+            "ndk;24.0.8215888" "cmake;3.18.1"
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '7.0.2'
+
+      - name: Fix project config for CI
+        working-directory: Application
+        run: |
+          # local.properties bawaan rusak; dihapus, SDK dibaca dari ANDROID_HOME
+          rm -f local.properties
+          # repo bintray sudah mati, buang supaya resolve tidak gagal
+          sed -i '/dl.bintray.com/d' build.gradle
+          # cmake 3.17.2 tidak tersedia di sdkmanager; pakai versi terpasang
+          sed -i 's/version "3.17.2"/version "3.18.1"/' app/build.gradle
+
+      - name: Build debug APK
+        working-directory: Application
+        run: gradle assembleDebug --no-daemon --stacktrace
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CSMoE-debug-apk
+          path: Application/app/build/outputs/apk/debug/*.apk
